@@ -23,6 +23,12 @@ outcomes the kit ships):
     log-drift and total drift both below their cut-offs) the week is a
     no-breakout week and the answer is the empty list, which is the only
     passing answer there.
+  * Only growing games are picked: a candidate whose shrunk 14-day
+    log-linear slope is 0.05 or less is skipped, and the next candidate
+    takes its place. Such a game's probability comes from its level
+    (its flat continuation already covers much of what it still needs)
+    rather than from growth, and level-only candidates fill the list
+    with games that never break out.
   * List length adapts to the week: count the strong candidates (smooth
     growers with enough headroom); few means a quiet week (pick 3),
     middling means a normal week (pick 5), many means a viral week
@@ -62,6 +68,10 @@ SIGMA = [
 GATE_ALL = 0.010      # empty list when total-platform log-drift is below this
 GATE_EST = -0.008     # ... or established-game log-drift is below this
 P_MIN = 0.08          # only games at least this likely are ever picked
+SLOPE_FLOOR = 0.05    # only growing games are ever picked: a candidate
+                      # whose shrunk 14-day slope is at or below this is
+                      # skipped (the same 0.05 the spike trap already
+                      # uses as its "growing" boundary)
 YOUNG_AGE = 4         # games younger than this get their p halved
 YOUNG_DISCOUNT = 0.5
 TRAP_L1L3 = 0.80      # spike trap: slope > 0.05 and last day < 0.80 * last-3 avg
@@ -227,7 +237,7 @@ def rank_snapshot(snap):
         p = _norm_cdf((pred - _log(aux["need"])) / _sigma(aux["slope"]))
         if aux["age"] < YOUNG_AGE:
             p *= YOUNG_DISCOUNT
-        scored.append((p, str(g.get("id"))))
+        scored.append((p, str(g.get("id")), aux["slope"]))
 
     if nstrong <= 14:
         k = 3
@@ -236,7 +246,16 @@ def rank_snapshot(snap):
     else:
         k = 10
     scored.sort(key=lambda t: (-t[0], t[1]))
-    return [gid for p, gid in scored if p >= P_MIN][:k]
+    picks = []
+    for p, gid, slope in scored:
+        if len(picks) >= k:
+            break
+        if p < P_MIN:
+            break
+        if slope <= SLOPE_FLOOR:
+            continue  # level-only candidate: p comes from size, not growth
+        picks.append(gid)
+    return picks
 
 
 def main():
